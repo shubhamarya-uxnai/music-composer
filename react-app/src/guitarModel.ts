@@ -2,7 +2,7 @@ import * as ort from "onnxruntime-web"
 
 // Asset resolution must never throw at import time: inside Framer srcDoc embeds
 // `window.location.href` is "about:srcdoc" and `new URL("ort/", "about:srcdoc")` throws.
-const CDN_ASSET_BASE = "https://cdn.jsdelivr.net/gh/shubhamarya-uxnai/music-composer@v1.3.1/"
+const CDN_ASSET_BASE = "https://cdn.jsdelivr.net/gh/shubhamarya-uxnai/music-composer@v1.3.2/"
 const ORT_NPM_BASE = "https://unpkg.com/onnxruntime-web@1.31.1/dist/"
 
 function isHttpUrl(value: string): boolean {
@@ -27,8 +27,9 @@ function resolveAssetBase(): string {
 
 const ASSET_BASE = resolveAssetBase()
 
-// jsDelivr's GitHub endpoint rejects files over 20 MB (the ORT WASM is ~28 MB), so use the npm CDN there.
-const WASM_BASE = /cdn\.jsdelivr\.net\/gh\//i.test(ASSET_BASE) ? ORT_NPM_BASE : `${ASSET_BASE}ort/`
+// The ORT WASM runtime (~28 MB) is deliberately NOT stored in this repo: jsDelivr's GitHub endpoint caps files at
+// 20 MB and whole packages at 50 MB (files past the cap return 403, including small ones). Always load it from npm.
+const WASM_BASE = ORT_NPM_BASE
 
 try {
   ort.env.wasm.wasmPaths = WASM_BASE
