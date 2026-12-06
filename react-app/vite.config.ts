@@ -6,6 +6,7 @@ const baRoot = resolve(process.env.BA_DESIGN_SYSTEM_DIR || "../../../va-design-s
 export default defineConfig({
   base: "./",
   plugins: [react()],
+  optimizeDeps: { exclude: ["onnxruntime-web"] },
   resolve: { alias: { "@ba-design-system/react": resolve(baRoot, "packages/react/src") }, dedupe: ["react", "react-dom"] },
   build: { outDir: "..", emptyOutDir: false, assetsDir: "assets" },
 })

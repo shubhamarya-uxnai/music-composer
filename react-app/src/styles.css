@@ -270,6 +270,94 @@
   gap: 8px;
 }
 
+.guitar-notes-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.guitar-model-badge {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ba-semantic-color-tokens-border-subtle, var(--border));
+  background: var(--ba-semantic-color-tokens-background-neutral-raised, var(--card));
+  color: var(--ba-semantic-color-tokens-foreground-neutral-subtle, var(--muted-foreground));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.guitar-notes-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.guitar-notes-stats {
+  font-size: var(--ba-typography-font-sizes-13, 13px);
+  color: var(--ba-semantic-color-tokens-foreground-neutral-subtle, var(--muted-foreground));
+  font-variant-numeric: tabular-nums;
+}
+
+.guitar-notes-stats strong {
+  color: var(--ba-semantic-color-tokens-foreground-neutral-default, var(--foreground));
+}
+
+.guitar-notes-error {
+  color: #f87171;
+}
+
+.guitar-notes-list {
+  display: grid;
+  gap: 4px;
+  max-height: 200px;
+  overflow-y: auto;
+  padding-right: 2px;
+  overscroll-behavior: contain;
+}
+
+.guitar-note-row {
+  display: grid;
+  grid-template-columns: 44px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--ba-semantic-color-tokens-border-subtle, var(--border));
+  border-radius: var(--ba-screen-size-switch-corner-radius-s, 6px);
+  background: var(--ba-semantic-color-tokens-background-neutral-raised, var(--card));
+  color: var(--ba-semantic-color-tokens-foreground-neutral-default, var(--foreground));
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.guitar-note-row:hover {
+  border-color: var(--ba-semantic-color-tokens-border-default, var(--ring));
+  background: var(--ba-semantic-color-tokens-background-neutral-default, var(--background));
+}
+
+.guitar-note-pitch {
+  font-weight: 600;
+}
+
+.guitar-note-time {
+  color: var(--ba-semantic-color-tokens-foreground-neutral-subtle, var(--muted-foreground));
+}
+
+.guitar-note-conf {
+  font-weight: 600;
+  color: #68d6b9;
+}
+
 .panel-disclosure {
   display: block;
 }

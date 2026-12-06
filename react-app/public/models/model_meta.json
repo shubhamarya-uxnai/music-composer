@@ -1,0 +1,28 @@
+{
+  "version": "1.0.0",
+  "instrument": "guitar",
+  "preprocessing": {
+    "instrument": "guitar",
+    "sr": 22050,
+    "hop_length": 256,
+    "fmin_midi": 36,
+    "n_pitches": 60,
+    "bins_per_semitone": 3,
+    "n_bins": 180,
+    "chunk_frames": 256,
+    "onset_radius": 1
+  },
+  "decoding": {
+    "onset_thresh": 0.45,
+    "frame_thresh": 0.4,
+    "min_frames": 4
+  },
+  "metrics": {
+    "val_tracks": 60,
+    "frame_f1": 0.8497,
+    "onset_f1": 0.6982,
+    "note_f1_50ms": 0.8237
+  },
+  "onnx_file": "guitar_notes_v1.onnx",
+  "onnx_size_mb": 3.66
+}

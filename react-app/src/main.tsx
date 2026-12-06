@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
 import "@ba-design-system/react/styles.css"
 import { Action, Field, IconAction, Loader, ProgressBar, Select } from "./ui"
+import "./guitarModel"
+import type { DetectedNote, ModelMeta } from "./guitarModel"
 import engineUrl from "../../app/app.js?url"
 import "./styles.css"
 
@@ -12,6 +14,14 @@ type AnalysisFeedback = {
 }
 
 type ViewMode = "3d" | "amplitude" | "frequency"
+
+type GuitarNotesState = {
+  track: string
+  notes: DetectedNote[]
+  inferenceMs: number
+  meta: ModelMeta | null
+  error: string | null
+}
 
 const APPEARANCE_DEFAULTS = {
   "data-theme": "dark",
@@ -79,6 +89,7 @@ function App() {
   const [linkChecking, setLinkChecking] = useState(false)
   const [viewMode, setViewMode] = useState<ViewMode>("3d")
   const [analysisState, setAnalysisState] = useState<AnalysisFeedback>({ phase: "idle", progress: 0 })
+  const [guitarNotes, setGuitarNotes] = useState<GuitarNotesState | null>(null)
   const [appearance, setAppearance] = useState<AppearanceState>(() => readStoredAppearance())
   const dialog = useRef<HTMLDialogElement>(null)
 
@@ -94,10 +105,12 @@ function App() {
     const onAnalysis = (event: Event) => setAnalysisState((event as CustomEvent<AnalysisFeedback>).detail)
     const onLink = (event: Event) => setLinkChecking(Boolean((event as CustomEvent<{ checking?: boolean }>).detail?.checking))
     const onViewMode = (event: Event) => setViewMode(((event as CustomEvent<ViewMode>).detail) || "3d")
+    const onNotes = (event: Event) => setGuitarNotes((event as CustomEvent<GuitarNotesState>).detail)
     window.addEventListener("acoustic:motion", onMotion)
     window.addEventListener("acoustic:analysis", onAnalysis)
     window.addEventListener("acoustic:link", onLink)
     window.addEventListener("acoustic:viewmode", onViewMode)
+    window.addEventListener("acoustic:notes", onNotes)
     // The analysis and canvas engine expects these stable DOM ids and runs after React mounts.
     const script = document.createElement("script")
     script.src = engineUrl
@@ -107,6 +120,7 @@ function App() {
       window.removeEventListener("acoustic:analysis", onAnalysis)
       window.removeEventListener("acoustic:link", onLink)
       window.removeEventListener("acoustic:viewmode", onViewMode)
+      window.removeEventListener("acoustic:notes", onNotes)
     }
   }, [])
 
@@ -124,9 +138,43 @@ function App() {
     setAppearance({ ...APPEARANCE_DEFAULTS })
   }
 
+  const seekAudioTo = (seconds: number) => {
+    const player = document.getElementById("audio-player") as HTMLAudioElement | null
+    if (!player) return
+    player.currentTime = Math.max(0, seconds)
+    if (player.paused && player.src) {
+      void player.play().catch(() => {
+        // Ignore autoplay restrictions; currentTime seek still takes effect.
+      })
+    }
+  }
+
+  const downloadNotesJson = () => {
+    if (!guitarNotes || guitarNotes.notes.length === 0) return
+    const payload = {
+      track: guitarNotes.track,
+      instrument: guitarNotes.meta?.instrument ?? "guitar",
+      modelVersion: guitarNotes.meta?.version ?? "1.0.0",
+      inferenceMs: guitarNotes.inferenceMs,
+      notes: guitarNotes.notes,
+    }
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement("a")
+    const baseName = guitarNotes.track.replace(/\.[^/.]+$/, "") || "track"
+    link.href = url
+    link.download = `${baseName}_guitar_notes.json`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const modelBadge = guitarNotes?.meta
+    ? `v${guitarNotes.meta.version} · F1 ${(guitarNotes.meta.metrics.note_f1_50ms * 100).toFixed(1)}%`
+    : "v1.0.0 · F1 82.4%"
+
   return <main className="app-shell">
     <header className="topbar" aria-label="Song analysis setup">
-      <div className="brand-block"><p className="eyebrow">Acoustic Matrix · v1.2.4</p><h1 className="brand-title" data-ba-component="Display">Song to 3D Map</h1></div>
+      <div className="brand-block"><p className="eyebrow">Acoustic Matrix · v1.3.0</p><h1 className="brand-title" data-ba-component="Display">Song to 3D Map</h1></div>
       <div className="source-bar" data-ba-component="Surface" data-ba-surface="default">
         <div className="upload-control"><input id="audio-file" type="file" accept="audio/*"/><Action className="upload-button" kind="primary" size="large" leadingIcon="upload" onClick={() => document.getElementById("audio-file")?.click()}>Upload audio</Action></div>
         <div className="link-field"><Field id="source-link" label="Link import contract" input="Paste a public audio/video URL" {...{ Label: false, "Leading Icon": true, "leading-icon": "link", "Tailing Icon": false, Button: false }} /></div>
@@ -138,6 +186,54 @@ function App() {
         <section className="panel-section status-panel"><p className="section-kicker">Current source</p><h2 id="track-name" className="section-heading">No song loaded</h2><p id="status-text" className="section-copy">Upload an MP3, WAV, M4A, or FLAC file. The browser will decode it locally and build the first acoustic map.</p>{analysisState.phase === "loading" && <div className="analysis-feedback"><Loader Type="Bar" className="analysis-bar-loader" /><ProgressBar Type="In Progress" value={analysisState.progress} className="analysis-progress" /></div>}{analysisState.phase === "ready" && <div className="analysis-feedback"><ProgressBar Type="Success" value={100} className="analysis-progress" /></div>}{analysisState.phase === "error" && <div className="analysis-feedback"><ProgressBar Type="Error" value={analysisState.progress} className="analysis-progress" /></div>}</section>
         <section className="panel-section audio-panel"><p className="section-kicker">Listen</p><audio id="audio-player" controls preload="metadata"/><p id="audio-status" className="section-copy">Audio controls appear after upload.</p></section>
         <section className="panel-section metrics-section" aria-label="Analysis metrics"><div className="metrics-grid">{([ ["BPM","metric-bpm"], ["Duration","metric-duration"], ["Beat slab","metric-beat"], ["Points","metric-points"] ] as const).map(([label,id]) => <div className="metric" key={id}><span className="metric-label">{label}</span><strong id={id} className="metric-value">--</strong></div>)}</div></section>
+        <section className="panel-section guitar-notes-panel" aria-label="Guitar Notes">
+          <div className="guitar-notes-header">
+            <p className="section-kicker">Guitar Notes (CRNN v1)</p>
+            <span className="guitar-model-badge">{modelBadge}</span>
+          </div>
+          {guitarNotes === null ? (
+            <p className="section-copy">Upload audio to transcribe guitar notes locally with ONNX.</p>
+          ) : guitarNotes.error ? (
+            <p className="section-copy guitar-notes-error">{guitarNotes.error}</p>
+          ) : (
+            <>
+              <div className="guitar-notes-meta">
+                <span className="guitar-notes-stats">
+                  <strong>{guitarNotes.notes.length}</strong> notes · <span>{guitarNotes.inferenceMs} ms</span>
+                </span>
+                <Action
+                  kind="ghost"
+                  size="small"
+                  leadingIcon="download"
+                  enabled={guitarNotes.notes.length > 0}
+                  onClick={downloadNotesJson}
+                >
+                  Download JSON
+                </Action>
+              </div>
+              {guitarNotes.notes.length === 0 ? (
+                <p className="section-copy">No guitar notes crossed the detection threshold.</p>
+              ) : (
+                <div className="guitar-notes-list" role="list">
+                  {guitarNotes.notes.map((n, index) => (
+                    <button
+                      key={`${n.midi}-${n.start}-${index}`}
+                      type="button"
+                      role="listitem"
+                      className="guitar-note-row"
+                      onClick={() => seekAudioTo(n.start)}
+                      title={`Seek to ${n.start.toFixed(2)}s`}
+                    >
+                      <span className="guitar-note-pitch">{n.note}</span>
+                      <span className="guitar-note-time">{n.start.toFixed(2)}–{n.end.toFixed(2)}s</span>
+                      <span className="guitar-note-conf">{Math.round(n.confidence * 100)}%</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </section>
         <details className="panel-section panel-disclosure"><summary className="panel-summary"><span className="section-kicker">Map rules</span><span className="material-symbols-rounded panel-chevron" aria-hidden="true">expand_more</span></summary><dl className="axis-list"><div><dt>X</dt><dd>Time, 0s to song end</dd></div><div><dt>Z</dt><dd>Frequency, 20Hz to 20kHz, log scale around 440Hz</dd></div><div><dt>Y</dt><dd>Amplitude, normalized dB energy</dd></div></dl></details>
         <section className="panel-section scale-panel"><p className="section-kicker">Scales</p><Select id="frequency-scale" label="Frequency" choices={[["log","Log2 around 440Hz"],["ln","Natural log"],["linear","Linear"]]}/><Select id="amplitude-scale" label="Amplitude" choices={[["db","dB perceptual"],["ln","Natural log"],["linear","Linear"]]}/></section>
         <details className="panel-section panel-disclosure pipeline"><summary className="panel-summary"><span className="section-kicker">Backend plug-in plan</span><span className="material-symbols-rounded panel-chevron" aria-hidden="true">expand_more</span></summary><ol><li><strong>yt-dlp + FFmpeg</strong> for link extraction, verification, and clean WAV normalization.</li><li><strong>librosa</strong> for production BPM, beat grid, STFT/CQT, and persisted map JSON.</li></ol></details>
@@ -148,7 +244,7 @@ function App() {
         <canvas id="matrix-canvas" width="1280" height="820"/><div className="legend" aria-label="Map legend"><span>Quiet</span><div className="legend-ramp"/><span>Loud</span></div>
       </section>
     </section>
-    <dialog className="appearance-dialog" ref={dialog} onClose={() => setSettingsOpen(false)}><div className="appearance-head"><h2>Appearance</h2><IconAction icon="close" size="small" title="Close settings" onClick={() => setSettingsOpen(false)}/></div><Setting label="Theme" value={appearance["data-theme"]} values={[["dark","Dark"],["light","Light"]]} onChange={v => updateAppearance("data-theme", v)}/><Setting label="Contrast" value={appearance["data-contrast"]} values={[["","Default"],["high","High"]]} onChange={v => updateAppearance("data-contrast", v)}/><Setting label="Temperature" value={appearance["data-temperature"]} values={[["warm","Warm"],["cool","Cool"]]} onChange={v => updateAppearance("data-temperature", v)}/><Setting label="Text size" value={appearance["data-text-scale"]} values={[["1","1x"],["1.2","1.2x"],["1.4","1.4x"]]} onChange={v => updateAppearance("data-text-scale", v)}/><Setting label="Screen size" value={appearance["data-screen"]} values={[["","Automatic"],["mobile","Mobile"],["tablet","Tablet"],["desktop","Desktop"]]} onChange={v => updateAppearance("data-screen", v)}/><div className="appearance-actions"><Action kind="ghost" size="small" onClick={resetAppearance}>Reset to default</Action></div><p className="section-copy appearance-version">Acoustic Matrix <strong>v1.2.4</strong> · <a href="https://github.com/shubhamarya-uxnai/music-composer/releases" target="_blank" rel="noopener noreferrer">Release history</a></p></dialog>
+    <dialog className="appearance-dialog" ref={dialog} onClose={() => setSettingsOpen(false)}><div className="appearance-head"><h2>Appearance</h2><IconAction icon="close" size="small" title="Close settings" onClick={() => setSettingsOpen(false)}/></div><Setting label="Theme" value={appearance["data-theme"]} values={[["dark","Dark"],["light","Light"]]} onChange={v => updateAppearance("data-theme", v)}/><Setting label="Contrast" value={appearance["data-contrast"]} values={[["","Default"],["high","High"]]} onChange={v => updateAppearance("data-contrast", v)}/><Setting label="Temperature" value={appearance["data-temperature"]} values={[["warm","Warm"],["cool","Cool"]]} onChange={v => updateAppearance("data-temperature", v)}/><Setting label="Text size" value={appearance["data-text-scale"]} values={[["1","1x"],["1.2","1.2x"],["1.4","1.4x"]]} onChange={v => updateAppearance("data-text-scale", v)}/><Setting label="Screen size" value={appearance["data-screen"]} values={[["","Automatic"],["mobile","Mobile"],["tablet","Tablet"],["desktop","Desktop"]]} onChange={v => updateAppearance("data-screen", v)}/><div className="appearance-actions"><Action kind="ghost" size="small" onClick={resetAppearance}>Reset to default</Action></div><p className="section-copy appearance-version">Acoustic Matrix <strong>v1.3.0</strong> · <a href="https://github.com/shubhamarya-uxnai/music-composer/releases" target="_blank" rel="noopener noreferrer">Release history</a></p></dialog>
   </main>
 }
 

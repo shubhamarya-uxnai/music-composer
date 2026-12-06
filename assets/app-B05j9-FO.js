@@ -30,6 +30,7 @@ const state = {
   points: [],
   surfacePoints: [],
   onsets: [],
+  mlNotesActive: false,
   hoverMarker: null,
   bpm: null,
   duration: 0,
@@ -128,6 +129,7 @@ function createDemoMap() {
   state.points = points;
   state.surfacePoints = surfacePoints;
   state.onsets = detectPatternOnsets(surfacePoints);
+  state.mlNotesActive = false;
   state.hoverMarker = null;
   state.duration = 32;
   state.bpm = 112;
@@ -157,17 +159,77 @@ async function handleFile(file) {
     emitAnalysisState("loading", 55, "Computing log-frequency spectrum...");
     await nextFrame();
     const mono = mixToMono(decoded);
+    const hasGuitarModel = Boolean(window.__acousticGuitarModel);
     const analysis = await analyseAudio(mono, decoded.sampleRate, decoded.duration, (ratio) => {
-      emitAnalysisState("loading", Math.min(95, 55 + Math.round(ratio * 40)), "Computing log-frequency spectrum...");
+      const cap = hasGuitarModel ? 72 : 95;
+      emitAnalysisState("loading", Math.min(cap, 55 + Math.round(ratio * (cap - 55))), "Computing log-frequency spectrum...");
     });
+
+    let finalOnsets = analysis.onsets;
+    let mlNotesSummary = "";
+    state.mlNotesActive = false;
+
+    if (hasGuitarModel) {
+      emitAnalysisState("loading", 75, "Running Guitar Note CRNN (ONNX)...");
+      viewerSubtitle.textContent = "Running Guitar Note CRNN (ONNX)...";
+      await nextFrame();
+      try {
+        const result = await window.__acousticGuitarModel.transcribe(mono, decoded.sampleRate);
+        window.dispatchEvent(
+          new CustomEvent("acoustic:notes", {
+            detail: {
+              track: file.name,
+              notes: result.notes,
+              inferenceMs: result.inferenceMs,
+              meta: result.meta,
+              error: null,
+            },
+          })
+        );
+        if (result.notes && result.notes.length > 0) {
+          const safeDuration = decoded.duration || 1;
+          finalOnsets = result.notes.map((note) => {
+            const freqHz = midiToHz(note.midi);
+            return {
+              x: Math.max(0, Math.min(1, note.start / safeDuration)),
+              z: scaleFrequency(freqHz),
+              y: Math.max(0.25, note.confidence),
+              freqHz,
+              note: note.note,
+              midi: note.midi,
+              start: note.start,
+              end: note.end,
+              confidence: note.confidence,
+              instrument: "Guitar (CRNN v1)",
+            };
+          });
+          state.mlNotesActive = true;
+          mlNotesSummary = ` · ${result.notes.length} guitar notes (CRNN v1)`;
+        }
+      } catch (mlError) {
+        console.warn("[acoustic] Guitar Note CRNN inference failed, using heuristic onsets:", mlError);
+        window.dispatchEvent(
+          new CustomEvent("acoustic:notes", {
+            detail: {
+              track: file.name,
+              notes: [],
+              inferenceMs: 0,
+              meta: null,
+              error: mlError && mlError.message ? mlError.message : "ONNX inference failed",
+            },
+          })
+        );
+      }
+    }
+
     state.points = analysis.points;
     state.surfacePoints = analysis.surfacePoints;
-    state.onsets = analysis.onsets;
+    state.onsets = finalOnsets;
     state.bpm = analysis.bpm;
     state.duration = decoded.duration;
     state.beatSeconds = 60 / analysis.bpm;
     updateMetrics();
-    viewerSubtitle.textContent = `${(analysis.surfacePoints.length || analysis.points.length).toLocaleString()} spectral samples, ${analysis.onsets.length} detected onsets, ${analysis.bpm} BPM estimate.`;
+    viewerSubtitle.textContent = `${(analysis.surfacePoints.length || analysis.points.length).toLocaleString()} spectral samples, ${finalOnsets.length} detected onsets, ${analysis.bpm} BPM estimate${mlNotesSummary}.`;
     audioStatus.textContent = "Use the controls to listen while rotating the map.";
     setStatus("Map generated. Drag the canvas to rotate, scroll to zoom, and reset whenever the space gets too dramatic.");
     emitAnalysisState("ready", 100, "Map ready");
@@ -289,6 +351,10 @@ function makePoint(x, z, ampRaw, freqHz = unscaleFrequency(z)) {
   };
 }
 
+function midiToHz(midi) {
+  return 440 * Math.pow(2, (midi - 69) / 12);
+}
+
 function noteFromFrequency(freqHz) {
   if (!Number.isFinite(freqHz) || freqHz <= 0) return "--";
   const noteNames = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
@@ -373,7 +439,13 @@ function scaleFrequency(freqHz) {
 function unscaleFrequency(z) {
   const minHz = 20;
   const maxHz = 20000;
-  return minHz * Math.pow(maxHz / minHz, z);
+  if (state.frequencyScale === "linear") return minHz + z * (maxHz - minHz);
+  if (state.frequencyScale === "ln") {
+    return Math.exp(Math.log(minHz) + z * (Math.log(maxHz) - Math.log(minHz)));
+  }
+  const min = Math.log2(minHz / 440);
+  const max = Math.log2(maxHz / 440);
+  return 440 * Math.pow(2, min + z * (max - min));
 }
 
 function scaleAmplitude(ampRaw) {
@@ -395,7 +467,12 @@ function rescalePoints() {
     z: scaleFrequency(point.freqHz),
     y: scaleAmplitude(point.ampRaw),
   }));
-  state.onsets = detectPatternOnsets(state.surfacePoints);
+  state.onsets = state.mlNotesActive
+    ? state.onsets.map((onset) => ({
+        ...onset,
+        z: scaleFrequency(onset.freqHz),
+      }))
+    : detectPatternOnsets(state.surfacePoints);
   state.hoverMarker = null;
 }
 
@@ -644,10 +721,97 @@ function rgbaFromHex(hex, alpha) {
   return `rgba(${rgb.r},${rgb.g},${rgb.b},${alpha})`;
 }
 
+function mixHexRgba(baseHex, activeHex, t, alpha) {
+  const clamped = Math.max(0, Math.min(1, t));
+  const base = hexToRgb(baseHex);
+  const active = hexToRgb(activeHex);
+  const r = Math.round(base.r + (active.r - base.r) * clamped);
+  const g = Math.round(base.g + (active.g - base.g) * clamped);
+  const b = Math.round(base.b + (active.b - base.b) * clamped);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
 function isInActiveBeat(x) {
   const center = getPlaybackX();
   const half = getBeatWidth() / 2;
   return x >= center - half && x <= center + half;
+}
+
+const HARMONIC_PARTIALS = [
+  { h: 1, amp: 1.0, sigma: 0.85 },
+  { h: 2, amp: 0.52, sigma: 0.75 },
+  { h: 3, amp: 0.30, sigma: 0.70 },
+  { h: 4, amp: 0.18, sigma: 0.65 },
+  { h: 5, amp: 0.10, sigma: 0.60 },
+];
+
+function getNoteSpan(note) {
+  const startSec = note.start ?? note.x * state.duration;
+  const startX = startSec / state.duration;
+  const endX = Math.max(startX + 0.01, (note.end ?? startSec + 0.25) / state.duration);
+  return { startX, endX };
+}
+
+function getActiveHighlightNotes() {
+  if (!state.mlNotesActive || !state.onsets.length || !state.duration) return null;
+  const center = getPlaybackX();
+  const half = getBeatWidth() / 2;
+  const left = center - half;
+  const right = center + half;
+  const selected = [];
+  for (const note of state.onsets) {
+    if (!note.freqHz || note.freqHz <= 0) continue;
+    const { startX, endX } = getNoteSpan(note);
+    if (startX <= right && endX >= left) {
+      selected.push({ note, startX, endX });
+    }
+  }
+  if (
+    state.hoverMarker &&
+    state.hoverMarker.freqHz > 0 &&
+    !selected.some((item) => isSameMarker(item.note, state.hoverMarker))
+  ) {
+    const { startX, endX } = getNoteSpan(state.hoverMarker);
+    selected.push({ note: state.hoverMarker, startX, endX });
+  }
+  return selected.map(({ note, startX, endX }) => ({
+    startX,
+    endX,
+    partials: HARMONIC_PARTIALS
+      .map((p) => ({ freqHz: p.h * note.freqHz, amp: p.amp, sigma: p.sigma }))
+      .filter((p) => p.freqHz <= 20000),
+  }));
+}
+
+function getSurfaceHighlightWeight(cellX, cellFreqHz, activeNotes) {
+  if (activeNotes === null) return isInActiveBeat(cellX) ? 1 : 0;
+  if (activeNotes.length === 0 || !cellFreqHz || cellFreqHz <= 0) return 0;
+  let best = 0;
+  for (const active of activeNotes) {
+    if (cellX < active.startX - 0.005 || cellX > active.endX) continue;
+    const u = Math.max(0, Math.min(1, (cellX - active.startX) / Math.max(1e-4, active.endX - active.startX)));
+    const timeWeight = Math.exp(-2.2 * u);
+    let freqWeight = 0;
+    for (const p of active.partials) {
+      const semitones = 12 * Math.log2(cellFreqHz / p.freqHz);
+      const pw = p.amp * Math.exp(-0.5 * (semitones / p.sigma) ** 2);
+      if (pw > freqWeight) freqWeight = pw;
+    }
+    const weight = timeWeight * freqWeight;
+    if (weight > best) best = weight;
+  }
+  return Math.max(0, Math.min(1, best));
+}
+
+function isMarkerActive(marker) {
+  if (isSameMarker(state.hoverMarker, marker)) return true;
+  if (state.mlNotesActive && state.duration) {
+    const center = getPlaybackX();
+    const half = getBeatWidth() / 2;
+    const { startX, endX } = getNoteSpan(marker);
+    return startX <= center + half && endX >= center - half;
+  }
+  return isInActiveBeat(marker.x);
 }
 
 function draw() {
@@ -668,10 +832,19 @@ function draw() {
 }
 
 function drawPoints3D() {
-  const plotted = state.points.map((p) => ({ ...project(p), songX: p.x, amp: p.y })).sort((a, b) => a.depth - b.depth);
+  const activeNotes = getActiveHighlightNotes();
+  const plotted = state.points
+    .map((p) => ({ ...project(p), songX: p.x, songZ: p.z, freqHz: p.freqHz, amp: p.y }))
+    .sort((a, b) => a.depth - b.depth);
   for (const p of plotted) {
     const r = 1.1 + p.amp * 3.8 * state.zoom;
-    ctx.fillStyle = isInActiveBeat(p.songX) ? rgbaFromHex(state.activeColor, 0.36 + p.amp * 0.56) : rgbaFromHex(state.baseColor, 0.10 + p.amp * 0.16);
+    const w = getSurfaceHighlightWeight(p.songX, p.freqHz || unscaleFrequency(p.songZ), activeNotes);
+    ctx.fillStyle = mixHexRgba(
+      state.baseColor,
+      state.activeColor,
+      w,
+      (0.10 + p.amp * 0.16) * (1 - w) + (0.36 + p.amp * 0.56) * w
+    );
     ctx.beginPath();
     ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
     ctx.fill();
@@ -681,6 +854,7 @@ function drawPoints3D() {
 function drawContinuousSurface3D() {
   const timeBins = 84;
   const freqBins = 42;
+  const activeNotes = getActiveHighlightNotes();
   const grid = Array.from({ length: timeBins }, () => new Array(freqBins).fill(0));
   for (const point of state.surfacePoints.length ? state.surfacePoints : state.points) {
     const tx = Math.max(0, Math.min(timeBins - 1, Math.round(point.x * (timeBins - 1))));
@@ -692,13 +866,20 @@ function drawContinuousSurface3D() {
       const amp = (grid[t][f] + grid[t + 1][f] + grid[t][f + 1] + grid[t + 1][f + 1]) / 4;
       if (amp < 0.045) continue;
       const cellX = (t + 0.5) / (timeBins - 1);
+      const cellZ = (f + 0.5) / (freqBins - 1);
+      const w = getSurfaceHighlightWeight(cellX, unscaleFrequency(cellZ), activeNotes);
       const corners = [
         project({ x: t / (timeBins - 1), z: f / (freqBins - 1), y: grid[t][f] }),
         project({ x: (t + 1) / (timeBins - 1), z: f / (freqBins - 1), y: grid[t + 1][f] }),
         project({ x: (t + 1) / (timeBins - 1), z: (f + 1) / (freqBins - 1), y: grid[t + 1][f + 1] }),
         project({ x: t / (timeBins - 1), z: (f + 1) / (freqBins - 1), y: grid[t][f + 1] }),
       ];
-      ctx.fillStyle = isInActiveBeat(cellX) ? rgbaFromHex(state.activeColor, 0.22 + amp * 0.62) : rgbaFromHex(state.baseColor, 0.08 + amp * 0.12);
+      ctx.fillStyle = mixHexRgba(
+        state.baseColor,
+        state.activeColor,
+        w,
+        (0.08 + amp * 0.12) * (1 - w) + (0.24 + amp * 0.68) * w
+      );
       ctx.strokeStyle = "rgba(255,255,255,0.035)";
       ctx.beginPath();
       ctx.moveTo(corners[0].x, corners[0].y);
@@ -720,7 +901,7 @@ function drawOnsetMarkers3D() {
   }
   markers.sort((a, b) => a.depth - b.depth);
   for (const marker of markers) {
-    const active = isSameMarker(state.hoverMarker, marker) || isInActiveBeat(marker.x);
+    const active = isMarkerActive(marker);
     ctx.fillStyle = active ? rgbaFromHex(state.activeColor, 0.9) : "rgba(255,255,255,0.62)";
     ctx.strokeStyle = "rgba(5,7,13,0.9)";
     ctx.lineWidth = 2;
@@ -906,13 +1087,20 @@ function drawFrequency2D() {
   drawBeatMarkers2D(frame);
   const plotWidth = frame.width - frame.padLeft - frame.padRight;
   const plotHeight = frame.height - frame.padTop - frame.padBottom;
+  const activeNotes = getActiveHighlightNotes();
   if (state.renderStyle === "points") {
     for (const point of state.points) {
       const vx = getVisibleX(point.x);
       if (vx < 0 || vx > 1) continue;
       const x = frame.padLeft + vx * plotWidth;
       const y = frame.padTop + (1 - point.z) * plotHeight;
-      ctx.fillStyle = isInActiveBeat(point.x) ? rgbaFromHex(state.activeColor, 0.36 + point.y * 0.56) : rgbaFromHex(state.baseColor, 0.10 + point.y * 0.16);
+      const w = getSurfaceHighlightWeight(point.x, point.freqHz || unscaleFrequency(point.z), activeNotes);
+      ctx.fillStyle = mixHexRgba(
+        state.baseColor,
+        state.activeColor,
+        w,
+        (0.10 + point.y * 0.16) * (1 - w) + (0.36 + point.y * 0.56) * w
+      );
       ctx.fillRect(x, y, 3, 3);
     }
   } else {
@@ -922,8 +1110,13 @@ function drawFrequency2D() {
       if (vx < 0 || vx > 1) continue;
       const x = frame.padLeft + vx * plotWidth;
       const y = frame.padTop + (1 - point.z) * plotHeight;
-      const color = isInActiveBeat(point.x) ? state.activeColor : state.baseColor;
-      ctx.fillStyle = rgbaFromHex(color, isInActiveBeat(point.x) ? 0.12 + point.y * 0.62 : 0.025 + point.y * 0.2);
+      const w = getSurfaceHighlightWeight(point.x, point.freqHz || unscaleFrequency(point.z), activeNotes);
+      ctx.fillStyle = mixHexRgba(
+        state.baseColor,
+        state.activeColor,
+        w,
+        (0.025 + point.y * 0.2) * (1 - w) + (0.12 + point.y * 0.62) * w
+      );
       ctx.fillRect(x, y, Math.max(2, plotWidth / 92), Math.max(2, plotHeight / 54));
     }
   }
@@ -949,11 +1142,12 @@ function drawOnsetMarkers2D(frame, mode) {
     const y = frame.padTop + (1 - yValue) * plotHeight;
     onset.screenX = x;
     onset.screenY = y;
-    ctx.fillStyle = isSameMarker(state.hoverMarker, onset) ? rgbaFromHex(state.activeColor, 0.95) : "rgba(255,255,255,0.58)";
+    const active = isMarkerActive(onset);
+    ctx.fillStyle = active ? rgbaFromHex(state.activeColor, 0.95) : "rgba(255,255,255,0.58)";
     ctx.strokeStyle = "rgba(5,7,13,0.9)";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(x, y, isSameMarker(state.hoverMarker, onset) ? 5 : 3.5, 0, Math.PI * 2);
+    ctx.arc(x, y, active ? 5 : 3.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   }
