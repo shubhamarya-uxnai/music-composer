@@ -1,7 +1,41 @@
 import * as ort from "onnxruntime-web"
 
-ort.env.wasm.wasmPaths = typeof window !== "undefined" ? new URL("ort/", window.location.href).href : "./ort/"
-ort.env.wasm.numThreads = 1
+// Asset resolution must never throw at import time: inside Framer srcDoc embeds
+// `window.location.href` is "about:srcdoc" and `new URL("ort/", "about:srcdoc")` throws.
+const CDN_ASSET_BASE = "https://cdn.jsdelivr.net/gh/shubhamarya-uxnai/music-composer@v1.3.1/"
+const ORT_NPM_BASE = "https://unpkg.com/onnxruntime-web@1.31.1/dist/"
+
+function isHttpUrl(value: string): boolean {
+  return /^https?:\/\//i.test(value)
+}
+
+function resolveAssetBase(): string {
+  try {
+    // The bundle lives in <root>/assets/, so its parent is the site root (works on GitHub Pages and CDNs).
+    const moduleUrl = import.meta.url
+    if (isHttpUrl(moduleUrl)) return new URL("../", moduleUrl).href
+  } catch {
+    // fall through
+  }
+  try {
+    if (typeof document !== "undefined" && isHttpUrl(document.baseURI)) return new URL("./", document.baseURI).href
+  } catch {
+    // fall through
+  }
+  return CDN_ASSET_BASE
+}
+
+const ASSET_BASE = resolveAssetBase()
+
+// jsDelivr's GitHub endpoint rejects files over 20 MB (the ORT WASM is ~28 MB), so use the npm CDN there.
+const WASM_BASE = /cdn\.jsdelivr\.net\/gh\//i.test(ASSET_BASE) ? ORT_NPM_BASE : `${ASSET_BASE}ort/`
+
+try {
+  ort.env.wasm.wasmPaths = WASM_BASE
+  ort.env.wasm.numThreads = 1
+} catch (err) {
+  console.warn("[guitarModel] Could not configure ONNX Runtime paths:", err)
+}
 
 export interface ModelMeta {
   version: string
@@ -84,7 +118,7 @@ let sessionPromise: Promise<ort.InferenceSession> | null = null
 
 export async function getMeta(): Promise<ModelMeta> {
   if (!metaPromise) {
-    metaPromise = fetch("./models/model_meta.json")
+    metaPromise = fetch(`${ASSET_BASE}models/model_meta.json`)
       .then(async (res) => {
         if (!res.ok) throw new Error(`Failed to load model_meta.json (${res.status})`)
         return (await res.json()) as ModelMeta
@@ -102,7 +136,7 @@ async function getSession(): Promise<ort.InferenceSession> {
   if (!sessionPromise) {
     sessionPromise = (async () => {
       const meta = await getMeta()
-      const modelUrl = `./models/${meta.onnx_file || "guitar_notes_v1.onnx"}`
+      const modelUrl = `${ASSET_BASE}models/${meta.onnx_file || "guitar_notes_v1.onnx"}`
       return ort.InferenceSession.create(modelUrl, {
         executionProviders: ["wasm"],
       })
