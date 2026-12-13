@@ -193,7 +193,17 @@
   color: var(--ba-semantic-color-tokens-foreground-neutral-default, var(--foreground));
 }
 
-.app-shell .appearance-dialog {
+.ba-select-bridge {
+  width: 100%;
+}
+
+.composer-select.ba-select,
+.setting-select.ba-select {
+  width: 100%;
+  min-width: 0;
+}
+
+.appearance-dialog.ba-modal {
   border: 1px solid var(--ba-semantic-color-tokens-border-subtle, var(--border));
   border-radius: var(--ba-screen-size-switch-corner-radius-l, 12px);
   color: var(--ba-semantic-color-tokens-foreground-neutral-default, var(--foreground));
@@ -202,8 +212,9 @@
   width: min(440px, calc(100vw - 32px));
 }
 
-.appearance-dialog::backdrop {
-  background: #0009;
+.appearance-dialog .ba-dialog {
+  padding: 0;
+  gap: 0;
 }
 
 .appearance-head {

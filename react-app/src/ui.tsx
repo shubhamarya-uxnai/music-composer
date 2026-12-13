@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { useRef, useState, type ReactNode } from "react"
 import {
   Button as BAButton,
   IconButton as BAIconButton,
@@ -14,6 +14,8 @@ import {
   StepperChild as BAStepperChild,
   SegmentedProgress as BASegmentedProgress,
   Stepper as BAStepper,
+  Select as BASelect,
+  Dialog as BADialog,
 } from "@ba-design-system/react"
 
 export const Field = BAInputField
@@ -38,6 +40,29 @@ export function IconAction({ icon, id, className, kind = "ghost", size = "large"
 export function Surface({ children, className = "" }: { children: ReactNode; className?: string }) {
   return <div className={className} data-ba-component="Surface" data-ba-surface="default">{children}</div>
 }
+export const Dialog = BADialog
+export const AriaSelect = BASelect
+
 export function Select({ id, label, choices, defaultValue }: { id: string; label: string; choices: [string, string][]; defaultValue?: string }) {
-  return <label><span className="section-kicker">{label}</span><select id={id} defaultValue={defaultValue ?? choices[0][0]}>{choices.map(([value, text]) => <option value={value} key={value}>{text}</option>)}</select></label>
+  const initial = defaultValue ?? choices[0][0]
+  const [value, setValue] = useState(initial)
+  const nativeRef = useRef<HTMLSelectElement>(null)
+  return <div className="ba-select-bridge">
+    <BASelect
+      label={label}
+      value={value}
+      options={choices.map(([val, text]) => ({ value: val, label: text }))}
+      onChange={next => {
+        setValue(next)
+        if (nativeRef.current) {
+          nativeRef.current.value = next
+          nativeRef.current.dispatchEvent(new Event("change", { bubbles: true }))
+        }
+      }}
+      className="composer-select"
+    />
+    <select ref={nativeRef} id={id} value={value} onChange={e => setValue(e.target.value)} hidden aria-hidden="true" tabIndex={-1}>
+      {choices.map(([val, text]) => <option value={val} key={val}>{text}</option>)}
+    </select>
+  </div>
 }

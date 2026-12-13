@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
 import "@ba-design-system/react/styles.css"
-import { Action, Field, IconAction, Loader, ProgressBar, Select } from "./ui"
+import { Action, AriaSelect, Dialog, Field, IconAction, Loader, ProgressBar, Select } from "./ui"
 import { getMeta } from "./guitarModel"
 import type { DetectedNote, InstrumentId, ModelMeta } from "./guitarModel"
 import engineUrl from "../../app/app.js?url"
@@ -95,7 +95,7 @@ function applyAppearanceAttributes(state: AppearanceState) {
 }
 
 function Setting({ label, value, values, onChange }: { label: string; value: string; values: [string, string][]; onChange: (next: string) => void }) {
-  return <label className="setting-row"><span>{label}</span><select value={value} onChange={event => onChange(event.target.value)}>{values.map(([val, text]) => <option value={val} key={val}>{text}</option>)}</select></label>
+  return <div className="setting-row"><AriaSelect label={label} value={value} options={values.map(([val, text]) => ({ value: val, label: text }))} onChange={onChange} className="setting-select" /></div>
 }
 
 function App() {
@@ -109,7 +109,6 @@ function App() {
   const [instrumentEvents, setInstrumentEvents] = useState<InstrumentEventsState | null>(null)
   const [metaByInstrument, setMetaByInstrument] = useState<Partial<Record<InstrumentId, ModelMeta>>>({})
   const [appearance, setAppearance] = useState<AppearanceState>(() => readStoredAppearance())
-  const dialog = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
     applyAppearanceAttributes(appearance)
@@ -162,8 +161,6 @@ function App() {
       window.removeEventListener("acoustic:notes", onNotes)
     }
   }, [])
-
-  useEffect(() => { if (settingsOpen) dialog.current?.showModal(); else dialog.current?.close() }, [settingsOpen])
 
   const updateAppearance = (attr: AppearanceAttr, value: string) => {
     safeSet(`acoustic-${attr}`, value)
@@ -340,7 +337,7 @@ function App() {
         <canvas id="matrix-canvas" width="1280" height="820"/><div className="legend" aria-label="Map legend"><span>Quiet</span><div className="legend-ramp"/><span>Loud</span></div>
       </section>
     </section>
-    <dialog className="appearance-dialog" ref={dialog} onClose={() => setSettingsOpen(false)}><div className="appearance-head"><h2>Appearance</h2><IconAction icon="close" size="small" title="Close settings" onClick={() => setSettingsOpen(false)}/></div><Setting label="Theme" value={appearance["data-theme"]} values={[["dark","Dark"],["light","Light"]]} onChange={v => updateAppearance("data-theme", v)}/><Setting label="Contrast" value={appearance["data-contrast"]} values={[["","Default"],["high","High"]]} onChange={v => updateAppearance("data-contrast", v)}/><Setting label="Temperature" value={appearance["data-temperature"]} values={[["warm","Warm"],["cool","Cool"]]} onChange={v => updateAppearance("data-temperature", v)}/><Setting label="Text size" value={appearance["data-text-scale"]} values={[["1","1x"],["1.2","1.2x"],["1.4","1.4x"]]} onChange={v => updateAppearance("data-text-scale", v)}/><Setting label="Screen size" value={appearance["data-screen"]} values={[["","Automatic"],["mobile","Mobile"],["tablet","Tablet"],["desktop","Desktop"]]} onChange={v => updateAppearance("data-screen", v)}/><div className="appearance-actions"><Action kind="ghost" size="small" onClick={resetAppearance}>Reset to default</Action></div><p className="section-copy appearance-version">Acoustic Matrix <strong>v1.4.0</strong> · <a href="https://github.com/shubhamarya-uxnai/music-composer/releases" target="_blank" rel="noopener noreferrer">Release history</a></p></dialog>
+    <Dialog isOpen={settingsOpen} onOpenChange={setSettingsOpen} aria-label="Appearance" className="appearance-dialog"><div className="appearance-head"><h2>Appearance</h2><IconAction icon="close" size="small" title="Close settings" onClick={() => setSettingsOpen(false)}/></div><Setting label="Theme" value={appearance["data-theme"]} values={[["dark","Dark"],["light","Light"]]} onChange={v => updateAppearance("data-theme", v)}/><Setting label="Contrast" value={appearance["data-contrast"]} values={[["","Default"],["high","High"]]} onChange={v => updateAppearance("data-contrast", v)}/><Setting label="Temperature" value={appearance["data-temperature"]} values={[["warm","Warm"],["cool","Cool"]]} onChange={v => updateAppearance("data-temperature", v)}/><Setting label="Text size" value={appearance["data-text-scale"]} values={[["1","1x"],["1.2","1.2x"],["1.4","1.4x"]]} onChange={v => updateAppearance("data-text-scale", v)}/><Setting label="Screen size" value={appearance["data-screen"]} values={[["","Automatic"],["mobile","Mobile"],["tablet","Tablet"],["desktop","Desktop"]]} onChange={v => updateAppearance("data-screen", v)}/><div className="appearance-actions"><Action kind="ghost" size="small" onClick={resetAppearance}>Reset to default</Action></div><p className="section-copy appearance-version">Acoustic Matrix <strong>v1.4.0</strong> · <a href="https://github.com/shubhamarya-uxnai/music-composer/releases" target="_blank" rel="noopener noreferrer">Release history</a></p></Dialog>
   </main>
 }
 
