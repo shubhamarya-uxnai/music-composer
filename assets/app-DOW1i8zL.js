@@ -30,7 +30,16 @@ const state = {
   points: [],
   surfacePoints: [],
   onsets: [],
+  allMlOnsets: [],
+  minConfidence: 0.45,
   mlNotesActive: false,
+  activeInstrument: "guitar",
+  lastMono: null,
+  lastSampleRate: 22050,
+  lastDuration: 0,
+  lastTrackName: "",
+  lastHeuristicOnsets: [],
+  lastSpectralCount: 0,
   hoverMarker: null,
   bpm: null,
   duration: 0,
@@ -42,6 +51,7 @@ const state = {
   panY: 0,
   auto: false,
   dragging: false,
+  panningSlider: false,
   lastX: 0,
   lastY: 0,
   objectUrl: null,
@@ -138,6 +148,112 @@ function createDemoMap() {
   emitAnalysisState("idle", 0, "Demo field");
 }
 
+const INSTRUMENT_LABELS = {
+  guitar: "Guitar",
+  piano: "Piano",
+  drums: "Drums",
+};
+
+let modelRunId = 0;
+
+function applyConfidenceFilter() {
+  if (!state.mlNotesActive) return;
+  const pctThresh = Math.round(state.minConfidence * 100);
+  state.onsets = state.allMlOnsets.filter((o) => Math.round((o.confidence ?? 1) * 100) >= pctThresh);
+  if (state.hoverMarker && !state.onsets.some((o) => isSameMarker(o, state.hoverMarker))) {
+    state.hoverMarker = null;
+  }
+  const unit = state.activeInstrument === "drums" ? "drum hits" : `${state.activeInstrument} notes`;
+  const mlNotesSummary = ` · ${state.onsets.length} ${unit} (CRNN v1)`;
+  viewerSubtitle.textContent = `${state.lastSpectralCount.toLocaleString()} spectral samples, ${state.onsets.length} detected onsets, ${Math.round(state.bpm || 0)} BPM estimate${mlNotesSummary}.`;
+  draw();
+}
+
+async function runInstrumentModel(instrument = state.activeInstrument) {
+  const modelApi = window.__acousticModels || window.__acousticGuitarModel;
+  if (!state.lastMono || !modelApi) return;
+
+  const runId = ++modelRunId;
+  const label = INSTRUMENT_LABELS[instrument] || "Instrument";
+  const unit = instrument === "drums" ? "drum hits" : `${instrument} notes`;
+
+  emitAnalysisState("loading", 75, `Running ${label} CRNN (ONNX)...`);
+  viewerSubtitle.textContent = `Running ${label} CRNN (ONNX)...`;
+  await nextFrame();
+  if (runId !== modelRunId) return;
+
+  let mlNotesSummary = "";
+  try {
+    const result = await modelApi.transcribe(state.lastMono, state.lastSampleRate, instrument);
+    if (runId !== modelRunId) return;
+
+    const events = Array.isArray(result?.notes) ? result.notes : [];
+    if (events.length > 0) {
+      const safeDuration = state.lastDuration || state.duration || 1;
+      state.allMlOnsets = events.map((ev) => {
+        const freqHz = ev.freqHz || (ev.midi !== null && ev.midi !== undefined ? midiToHz(ev.midi) : 440);
+        return {
+          x: Math.max(0, Math.min(1, ev.start / safeDuration)),
+          z: scaleFrequency(freqHz),
+          y: Math.max(0.25, ev.confidence),
+          freqHz,
+          note: ev.note,
+          midi: ev.midi,
+          start: ev.start,
+          end: ev.end,
+          confidence: ev.confidence,
+          classId: ev.classId,
+          isPercussive: Boolean(ev.isPercussive),
+          instrument: `${label} (CRNN v1)`,
+        };
+      });
+      state.mlNotesActive = true;
+      const pctThresh = Math.round(state.minConfidence * 100);
+      state.onsets = state.allMlOnsets.filter((o) => Math.round((o.confidence ?? 1) * 100) >= pctThresh);
+      mlNotesSummary = ` · ${state.onsets.length} ${unit} (CRNN v1)`;
+    } else {
+      state.allMlOnsets = [];
+      state.onsets = state.lastHeuristicOnsets;
+      state.mlNotesActive = false;
+    }
+
+    window.dispatchEvent(
+      new CustomEvent("acoustic:notes", {
+        detail: {
+          instrument,
+          track: state.lastTrackName,
+          notes: events,
+          inferenceMs: result.inferenceMs,
+          meta: result.meta,
+          error: null,
+        },
+      })
+    );
+  } catch (mlError) {
+    if (runId !== modelRunId) return;
+    console.warn(`[acoustic] ${label} CRNN inference failed, using heuristic onsets:`, mlError);
+    state.onsets = state.lastHeuristicOnsets;
+    state.mlNotesActive = false;
+    window.dispatchEvent(
+      new CustomEvent("acoustic:notes", {
+        detail: {
+          instrument,
+          track: state.lastTrackName,
+          notes: [],
+          inferenceMs: 0,
+          meta: null,
+          error: mlError && mlError.message ? mlError.message : "ONNX inference failed",
+        },
+      })
+    );
+  }
+
+  state.hoverMarker = null;
+  viewerSubtitle.textContent = `${state.lastSpectralCount.toLocaleString()} spectral samples, ${state.onsets.length} detected onsets, ${Math.round(state.bpm || 0)} BPM estimate${mlNotesSummary}.`;
+  emitAnalysisState("ready", 100, "Map ready");
+  draw();
+}
+
 async function handleFile(file) {
   if (!file) return;
   if (state.objectUrl) URL.revokeObjectURL(state.objectUrl);
@@ -159,81 +275,37 @@ async function handleFile(file) {
     emitAnalysisState("loading", 55, "Computing log-frequency spectrum...");
     await nextFrame();
     const mono = mixToMono(decoded);
-    const hasGuitarModel = Boolean(window.__acousticGuitarModel);
+    const hasModels = Boolean(window.__acousticModels || window.__acousticGuitarModel);
     const analysis = await analyseAudio(mono, decoded.sampleRate, decoded.duration, (ratio) => {
-      const cap = hasGuitarModel ? 72 : 95;
+      const cap = hasModels ? 72 : 95;
       emitAnalysisState("loading", Math.min(cap, 55 + Math.round(ratio * (cap - 55))), "Computing log-frequency spectrum...");
     });
 
-    let finalOnsets = analysis.onsets;
-    let mlNotesSummary = "";
-    state.mlNotesActive = false;
-
-    if (hasGuitarModel) {
-      emitAnalysisState("loading", 75, "Running Guitar Note CRNN (ONNX)...");
-      viewerSubtitle.textContent = "Running Guitar Note CRNN (ONNX)...";
-      await nextFrame();
-      try {
-        const result = await window.__acousticGuitarModel.transcribe(mono, decoded.sampleRate);
-        window.dispatchEvent(
-          new CustomEvent("acoustic:notes", {
-            detail: {
-              track: file.name,
-              notes: result.notes,
-              inferenceMs: result.inferenceMs,
-              meta: result.meta,
-              error: null,
-            },
-          })
-        );
-        if (result.notes && result.notes.length > 0) {
-          const safeDuration = decoded.duration || 1;
-          finalOnsets = result.notes.map((note) => {
-            const freqHz = midiToHz(note.midi);
-            return {
-              x: Math.max(0, Math.min(1, note.start / safeDuration)),
-              z: scaleFrequency(freqHz),
-              y: Math.max(0.25, note.confidence),
-              freqHz,
-              note: note.note,
-              midi: note.midi,
-              start: note.start,
-              end: note.end,
-              confidence: note.confidence,
-              instrument: "Guitar (CRNN v1)",
-            };
-          });
-          state.mlNotesActive = true;
-          mlNotesSummary = ` · ${result.notes.length} guitar notes (CRNN v1)`;
-        }
-      } catch (mlError) {
-        console.warn("[acoustic] Guitar Note CRNN inference failed, using heuristic onsets:", mlError);
-        window.dispatchEvent(
-          new CustomEvent("acoustic:notes", {
-            detail: {
-              track: file.name,
-              notes: [],
-              inferenceMs: 0,
-              meta: null,
-              error: mlError && mlError.message ? mlError.message : "ONNX inference failed",
-            },
-          })
-        );
-      }
-    }
+    state.lastMono = mono;
+    state.lastSampleRate = decoded.sampleRate;
+    state.lastDuration = decoded.duration;
+    state.lastTrackName = file.name;
+    state.lastHeuristicOnsets = analysis.onsets;
+    state.lastSpectralCount = analysis.surfacePoints.length || analysis.points.length;
 
     state.points = analysis.points;
     state.surfacePoints = analysis.surfacePoints;
-    state.onsets = finalOnsets;
+    state.onsets = analysis.onsets;
+    state.mlNotesActive = false;
     state.bpm = analysis.bpm;
     state.duration = decoded.duration;
     state.beatSeconds = 60 / analysis.bpm;
     updateMetrics();
-    viewerSubtitle.textContent = `${(analysis.surfacePoints.length || analysis.points.length).toLocaleString()} spectral samples, ${finalOnsets.length} detected onsets, ${analysis.bpm} BPM estimate${mlNotesSummary}.`;
     audioStatus.textContent = "Use the controls to listen while rotating the map.";
     setStatus("Map generated. Drag the canvas to rotate, scroll to zoom, and reset whenever the space gets too dramatic.");
-    emitAnalysisState("ready", 100, "Map ready");
-    draw();
+
+    if (hasModels) {
+      await runInstrumentModel(state.activeInstrument);
+    } else {
+      viewerSubtitle.textContent = `${state.lastSpectralCount.toLocaleString()} spectral samples, ${analysis.onsets.length} detected onsets, ${analysis.bpm} BPM estimate.`;
+      emitAnalysisState("ready", 100, "Map ready");
+      draw();
+    }
     audioCtx.close();
   } catch (error) {
     console.error(error);
@@ -467,6 +539,10 @@ function rescalePoints() {
     z: scaleFrequency(point.freqHz),
     y: scaleAmplitude(point.ampRaw),
   }));
+  state.allMlOnsets = state.allMlOnsets.map((onset) => ({
+    ...onset,
+    z: scaleFrequency(onset.freqHz),
+  }));
   state.onsets = state.mlNotesActive
     ? state.onsets.map((onset) => ({
         ...onset,
@@ -562,6 +638,18 @@ function syncTimelinePanControl() {
   timelinePan.max = String(maxOffset);
   timelinePan.value = String(Math.min(state.timeOffset, maxOffset));
   timelinePan.disabled = maxOffset <= 0;
+}
+
+function followPlaybackHead(force = false) {
+  if (state.timelineZoom <= 1 || !state.duration || state.panningSlider || state.dragging) return;
+  const headX = getPlaybackX();
+  const visibleSpan = 1 / state.timelineZoom;
+  const maxOffset = Math.max(0, 1 - visibleSpan);
+  const targetOffset = Math.max(0, Math.min(maxOffset, headX - visibleSpan * 0.35));
+  if (force || Math.abs(targetOffset - state.timeOffset) > 0.0002) {
+    state.timeOffset = targetOffset;
+    syncTimelinePanControl();
+  }
 }
 
 function drawGrid() {
@@ -777,9 +865,11 @@ function getActiveHighlightNotes() {
   return selected.map(({ note, startX, endX }) => ({
     startX,
     endX,
-    partials: HARMONIC_PARTIALS
-      .map((p) => ({ freqHz: p.h * note.freqHz, amp: p.amp, sigma: p.sigma }))
-      .filter((p) => p.freqHz <= 20000),
+    partials: note.isPercussive
+      ? [{ freqHz: note.freqHz, amp: 1.0, sigma: 3.5 }]
+      : HARMONIC_PARTIALS
+          .map((p) => ({ freqHz: p.h * note.freqHz, amp: p.amp, sigma: p.sigma }))
+          .filter((p) => p.freqHz <= 20000),
   }));
 }
 
@@ -834,6 +924,10 @@ function draw() {
 function drawPoints3D() {
   const activeNotes = getActiveHighlightNotes();
   const plotted = state.points
+    .filter((p) => {
+      const vx = getVisibleX(p.x);
+      return vx >= 0 && vx <= 1;
+    })
     .map((p) => ({ ...project(p), songX: p.x, songZ: p.z, freqHz: p.freqHz, amp: p.y }))
     .sort((a, b) => a.depth - b.depth);
   for (const p of plotted) {
@@ -862,6 +956,9 @@ function drawContinuousSurface3D() {
     grid[tx][fz] = Math.max(grid[tx][fz], point.y);
   }
   for (let t = 0; t < timeBins - 1; t += 1) {
+    const x0 = t / (timeBins - 1);
+    const x1 = (t + 1) / (timeBins - 1);
+    if (getVisibleX(x1) < 0 || getVisibleX(x0) > 1) continue;
     for (let f = 0; f < freqBins - 1; f += 1) {
       const amp = (grid[t][f] + grid[t + 1][f] + grid[t][f + 1] + grid[t + 1][f + 1]) / 4;
       if (amp < 0.045) continue;
@@ -1227,7 +1324,10 @@ function animate() {
     state.yaw -= 0.0035;
     draw();
   }
-  if (!audioPlayer.paused && !audioPlayer.ended) draw();
+  if (!audioPlayer.paused && !audioPlayer.ended) {
+    followPlaybackHead(false);
+    draw();
+  }
   requestAnimationFrame(animate);
 }
 
@@ -1298,10 +1398,26 @@ amplitudeScale.addEventListener("change", (event) => {
 
 timelineZoom.addEventListener("input", (event) => {
   state.timelineZoom = Number(event.target.value);
-  state.timeOffset = Math.min(state.timeOffset, 1 - 1 / state.timelineZoom);
+  if (state.timelineZoom > 1 && audioPlayer.currentTime > 0) {
+    followPlaybackHead(true);
+  } else {
+    state.timeOffset = Math.min(state.timeOffset, 1 - 1 / state.timelineZoom);
+  }
   timelineZoomValue.textContent = `${state.timelineZoom.toFixed(1)}x`;
   syncTimelinePanControl();
   draw();
+});
+
+timelinePan.addEventListener("pointerdown", () => {
+  state.panningSlider = true;
+});
+
+timelinePan.addEventListener("pointerup", () => {
+  state.panningSlider = false;
+});
+
+timelinePan.addEventListener("pointercancel", () => {
+  state.panningSlider = false;
 });
 
 timelinePan.addEventListener("input", (event) => {
@@ -1324,8 +1440,14 @@ activeColor.addEventListener("input", (event) => {
   draw();
 });
 
-audioPlayer.addEventListener("timeupdate", draw);
-audioPlayer.addEventListener("seeked", draw);
+audioPlayer.addEventListener("timeupdate", () => {
+  if (!audioPlayer.paused && !audioPlayer.ended) followPlaybackHead(false);
+  draw();
+});
+audioPlayer.addEventListener("seeked", () => {
+  followPlaybackHead(true);
+  draw();
+});
 
 canvas.addEventListener("pointerdown", (event) => {
   state.dragging = true;
@@ -1370,6 +1492,16 @@ canvas.addEventListener("wheel", (event) => {
   state.zoom = Math.max(0.55, Math.min(2.2, state.zoom + (event.deltaY > 0 ? -0.08 : 0.08)));
   draw();
 }, { passive: false });
+
+window.addEventListener("acoustic:instrument-change", (event) => {
+  state.activeInstrument = event.detail || "guitar";
+  if (state.lastMono) runInstrumentModel(state.activeInstrument);
+});
+
+window.addEventListener("acoustic:confidence-change", (event) => {
+  state.minConfidence = Math.max(0, Math.min(1, Number(event.detail) || 0));
+  if (state.mlNotesActive) applyConfidenceFilter();
+});
 
 window.addEventListener("resize", resizeCanvas);
 if (typeof ResizeObserver !== "undefined") {

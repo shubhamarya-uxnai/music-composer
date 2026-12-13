@@ -278,6 +278,26 @@
   flex-wrap: wrap;
 }
 
+.instrument-switcher {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--ba-semantic-color-tokens-border-subtle, var(--border));
+  border-radius: var(--ba-screen-size-switch-corner-radius-l, 10px);
+  background: var(--ba-semantic-color-tokens-background-neutral-raised, var(--card));
+}
+
+.instrument-switcher .instrument-tab {
+  width: 100%;
+  min-width: 0;
+  padding-inline: 6px;
+}
+
+.instrument-switcher .instrument-tab--inactive {
+  border-color: transparent;
+}
+
 .guitar-model-badge {
   font-size: 11px;
   font-weight: 600;
@@ -289,6 +309,30 @@
   color: var(--ba-semantic-color-tokens-foreground-neutral-subtle, var(--muted-foreground));
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.confidence-filter {
+  display: grid;
+  gap: 4px;
+}
+
+.confidence-filter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.confidence-filter-value {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ba-semantic-color-tokens-foreground-neutral-default, var(--foreground));
+}
+
+.confidence-slider {
+  width: 100%;
+  accent-color: #68d6b9;
+  cursor: pointer;
 }
 
 .guitar-notes-meta {
@@ -324,7 +368,7 @@
 
 .guitar-note-row {
   display: grid;
-  grid-template-columns: 44px 1fr auto;
+  grid-template-columns: minmax(44px, auto) minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   width: 100%;
@@ -347,15 +391,20 @@
 
 .guitar-note-pitch {
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .guitar-note-time {
   color: var(--ba-semantic-color-tokens-foreground-neutral-subtle, var(--muted-foreground));
+  white-space: nowrap;
 }
 
 .guitar-note-conf {
   font-weight: 600;
   color: #68d6b9;
+  white-space: nowrap;
 }
 
 .panel-disclosure {

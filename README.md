@@ -1,4 +1,4 @@
-# Acoustic Matrix / Sound Visualizer v1.3.2
+# Acoustic Matrix / Sound Visualizer v1.4.0
 
 Live: https://shubhamarya-uxnai.github.io/music-composer/
 

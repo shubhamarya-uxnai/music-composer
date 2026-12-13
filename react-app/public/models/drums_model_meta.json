@@ -1,0 +1,85 @@
+{
+  "version": "1.0.0",
+  "instrument": "drums",
+  "preprocessing": {
+    "instrument": "drums",
+    "sr": 22050,
+    "n_fft": 1024,
+    "hop_length": 256,
+    "n_mels": 128,
+    "fmin": 20.0,
+    "fmax": 11025.0,
+    "mel_power": 1.0,
+    "n_classes": 9,
+    "drum_classes": [
+      "kick",
+      "snare",
+      "hihat_closed",
+      "hihat_open",
+      "tom_low",
+      "tom_mid_high",
+      "crash",
+      "ride",
+      "percussion"
+    ],
+    "chunk_frames": 256,
+    "onset_radius": 1
+  },
+  "drum_classes": [
+    "kick",
+    "snare",
+    "hihat_closed",
+    "hihat_open",
+    "tom_low",
+    "tom_mid_high",
+    "crash",
+    "ride",
+    "percussion"
+  ],
+  "gm_midi_map": {
+    "22": 2,
+    "26": 3,
+    "35": 0,
+    "36": 0,
+    "37": 1,
+    "38": 1,
+    "40": 1,
+    "41": 4,
+    "42": 2,
+    "43": 4,
+    "44": 2,
+    "45": 4,
+    "46": 3,
+    "47": 5,
+    "48": 5,
+    "49": 6,
+    "50": 5,
+    "51": 7,
+    "52": 6,
+    "53": 7,
+    "55": 6,
+    "57": 6,
+    "59": 7
+  },
+  "decoding": {
+    "onset_thresh": 0.45,
+    "min_sep_frames": 3
+  },
+  "metrics": {
+    "val_tracks": 81,
+    "overall_onset_f1_50ms": 0.8606,
+    "per_class_f1_50ms": {
+      "kick": 0.8975,
+      "snare": 0.9046,
+      "hihat_closed": 0.8051,
+      "hihat_open": 0.6934,
+      "tom_low": 0.9648,
+      "tom_mid_high": 0.8652,
+      "crash": 0.691,
+      "ride": 0.8606,
+      "percussion": 0.9139
+    }
+  },
+  "onnx_file": "drum_hits_v1.onnx",
+  "onnx_size_mb": 1.77
+}

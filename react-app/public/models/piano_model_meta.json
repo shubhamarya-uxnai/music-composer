@@ -1,0 +1,29 @@
+{
+  "version": "1.0.0",
+  "instrument": "piano",
+  "preprocessing": {
+    "instrument": "piano",
+    "sr": 22050,
+    "hop_length": 256,
+    "fmin_midi": 21,
+    "n_pitches": 88,
+    "bins_per_semitone": 3,
+    "n_bins": 264,
+    "clip_seconds": 30.0,
+    "chunk_frames": 256,
+    "onset_radius": 1
+  },
+  "decoding": {
+    "onset_thresh": 0.45,
+    "frame_thresh": 0.4,
+    "min_frames": 4
+  },
+  "metrics": {
+    "val_tracks": 36,
+    "frame_f1": 0.6161,
+    "onset_f1": 0.7115,
+    "note_f1_50ms": 0.7239
+  },
+  "onnx_file": "piano_notes_v1.onnx",
+  "onnx_size_mb": 4.99
+}
