@@ -39,7 +39,7 @@ function formatModelBadge(meta: ModelMeta | null | undefined, instrument: Instru
 }
 
 const APPEARANCE_DEFAULTS = {
-  "data-theme": "dark",
+  "data-theme": "light",
   "data-contrast": "",
   "data-temperature": "warm",
   "data-text-scale": "1",
