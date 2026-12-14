@@ -76,7 +76,7 @@ function safeRemove(key: string): void {
 function readStoredAppearance(): AppearanceState {
   const next = { ...APPEARANCE_DEFAULTS } as AppearanceState
   for (const attr of Object.keys(APPEARANCE_DEFAULTS) as AppearanceAttr[]) {
-    const saved = safeGet(`acoustic-${attr}`)
+    const saved = safeGet(`acoustic-v2-${attr}`)
     if (saved !== null) {
       next[attr] = saved
     } else {
@@ -164,13 +164,13 @@ function App() {
   }, [])
 
   const updateAppearance = (attr: AppearanceAttr, value: string) => {
-    safeSet(`acoustic-${attr}`, value)
+    safeSet(`acoustic-v2-${attr}`, value)
     setAppearance(current => ({ ...current, [attr]: value }))
   }
 
   const resetAppearance = () => {
     for (const attr of Object.keys(APPEARANCE_DEFAULTS) as AppearanceAttr[]) {
-      safeRemove(`acoustic-${attr}`)
+      safeRemove(`acoustic-v2-${attr}`)
     }
     setAppearance({ ...APPEARANCE_DEFAULTS })
   }
