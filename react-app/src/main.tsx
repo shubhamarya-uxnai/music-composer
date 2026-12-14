@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
 import "@ba-design-system/react/styles.css"
-import { Action, AriaSelect, Dialog, Field, IconAction, Loader, ProgressBar, Select } from "./ui"
+import { Action, AriaSelect, Dialog, Field, Header, IconAction, Loader, ProgressBar, Select, UpdatesDialog } from "./ui"
 import { getMeta } from "./guitarModel"
 import type { DetectedNote, InstrumentId, ModelMeta } from "./guitarModel"
 import engineUrl from "../../app/app.js?url"
@@ -41,7 +41,7 @@ function formatModelBadge(meta: ModelMeta | null | undefined, instrument: Instru
 const APPEARANCE_DEFAULTS = {
   "data-theme": "light",
   "data-contrast": "",
-  "data-temperature": "warm",
+  "data-temperature": "cherry",
   "data-text-scale": "1",
   "data-screen": "",
 } as const
@@ -100,6 +100,7 @@ function Setting({ label, value, values, onChange }: { label: string; value: str
 
 function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [updatesOpen, setUpdatesOpen] = useState(false)
   const [motionActive, setMotionActive] = useState(false)
   const [linkChecking, setLinkChecking] = useState(false)
   const [viewMode, setViewMode] = useState<ViewMode>("3d")
@@ -225,15 +226,26 @@ function App() {
   const eventUnit = activeInstrument === "drums" ? "hits" : "notes"
   const isSwitchingModel = Boolean(instrumentEvents && instrumentEvents.instrument !== activeInstrument && analysisState.phase === "loading")
 
-  return <main className="app-shell">
-    <header className="topbar" aria-label="Song analysis setup">
-      <div className="brand-block"><p className="eyebrow">Acoustic Matrix · v1.4.0</p><h1 className="brand-title" data-ba-component="Display">Song to 3D Map</h1></div>
+  return <>
+    <Header
+      title="Acoustic Matrix"
+      links={[
+        { label: "BA Design System ↗", href: "https://shubhamarya-uxnai.github.io/BA-Design-Sytem/", external: true },
+        { label: "Updates", onClick: () => setUpdatesOpen(true) },
+        { label: "GitHub ↗", href: "https://github.com/shubhamarya-uxnai/music-composer", external: true },
+        { label: "Portfolio ↗", href: "https://bunnyarya.framer.website/", external: true },
+      ]}
+      theme={(appearance["data-theme"] || "light") as "light" | "dark"}
+      onThemeToggle={() => updateAppearance("data-theme", appearance["data-theme"] === "dark" ? "light" : "dark")}
+    />
+    <main className="app-shell">
+    <section className="topbar sub-topbar" aria-label="Song analysis setup">
       <div className="source-bar" data-ba-component="Surface" data-ba-surface="default">
         <div className="upload-control"><input id="audio-file" type="file" accept="audio/*"/><Action className="upload-button" kind="primary" size="large" leadingIcon="upload" onClick={() => document.getElementById("audio-file")?.click()}>Upload audio</Action></div>
         <div className="link-field"><Field id="source-link" label="Link import contract" input="Paste a public audio/video URL" {...{ Label: false, "Leading Icon": true, "leading-icon": "link", "Tailing Icon": false, Button: false }} /></div>
-        <div className="source-bar-actions"><Action id="mock-link" className="link-check-button" kind="ghost" size="large" enabled={!linkChecking}>{linkChecking && <Loader Type="Circular" className="link-loader" />}<span id="link-button-label">{linkChecking ? "Checking" : "Check link"}</span></Action><span className="source-bar-divider" aria-hidden="true"/><IconAction className="settings-trigger" icon="settings" size="large" title="Appearance settings" onClick={() => setSettingsOpen(true)}/></div>
+        <div className="source-bar-actions"><Action id="mock-link" className="link-check-button" kind="ghost" size="large" enabled={!linkChecking}>{linkChecking && <Loader Type="Circular" className="link-loader" />}<span id="link-button-label">{linkChecking ? "Checking" : "Check link"}</span></Action></div>
       </div>
-    </header>
+    </section>
     <section className="matrix-layout">
       <aside className="side-panel" data-ba-component="Sidebar" aria-label="Analysis details">
         <section className="panel-section status-panel"><p className="section-kicker">Current source</p><h2 id="track-name" className="section-heading">No song loaded</h2><p id="status-text" className="section-copy">Upload an MP3, WAV, M4A, or FLAC file. The browser will decode it locally and build the first acoustic map.</p>{analysisState.phase === "loading" && <div className="analysis-feedback"><Loader Type="Bar" className="analysis-bar-loader" /><ProgressBar Type="In Progress" value={analysisState.progress} className="analysis-progress" /></div>}{analysisState.phase === "ready" && <div className="analysis-feedback"><ProgressBar Type="Success" value={100} className="analysis-progress" /></div>}{analysisState.phase === "error" && <div className="analysis-feedback"><ProgressBar Type="Error" value={analysisState.progress} className="analysis-progress" /></div>}</section>
@@ -337,8 +349,24 @@ function App() {
         <canvas id="matrix-canvas" width="1280" height="820"/><div className="legend" aria-label="Map legend"><span>Quiet</span><div className="legend-ramp"/><span>Loud</span></div>
       </section>
     </section>
-    <Dialog isOpen={settingsOpen} onOpenChange={setSettingsOpen} aria-label="Appearance" className="appearance-dialog"><div className="appearance-head"><h2>Appearance</h2><IconAction icon="close" size="small" title="Close settings" onClick={() => setSettingsOpen(false)}/></div><Setting label="Theme" value={appearance["data-theme"]} values={[["dark","Dark"],["light","Light"]]} onChange={v => updateAppearance("data-theme", v)}/><Setting label="Contrast" value={appearance["data-contrast"]} values={[["","Default"],["high","High"]]} onChange={v => updateAppearance("data-contrast", v)}/><Setting label="Temperature" value={appearance["data-temperature"]} values={[["warm","Warm"],["cool","Cool"]]} onChange={v => updateAppearance("data-temperature", v)}/><Setting label="Text size" value={appearance["data-text-scale"]} values={[["1","1x"],["1.2","1.2x"],["1.4","1.4x"]]} onChange={v => updateAppearance("data-text-scale", v)}/><Setting label="Screen size" value={appearance["data-screen"]} values={[["","Automatic"],["mobile","Mobile"],["tablet","Tablet"],["desktop","Desktop"]]} onChange={v => updateAppearance("data-screen", v)}/><div className="appearance-actions"><Action kind="ghost" size="small" onClick={resetAppearance}>Reset to default</Action></div><p className="section-copy appearance-version">Acoustic Matrix <strong>v1.5.0</strong> · <a href="https://github.com/shubhamarya-uxnai/music-composer/releases" target="_blank" rel="noopener noreferrer">Release history</a></p></Dialog>
+    <Dialog isOpen={settingsOpen} onOpenChange={setSettingsOpen} aria-label="Appearance" className="appearance-dialog"><div className="appearance-head"><h2>Appearance</h2><IconAction icon="close" size="small" title="Close settings" onClick={() => setSettingsOpen(false)}/></div><Setting label="Theme" value={appearance["data-theme"]} values={[["dark","Dark"],["light","Light"]]} onChange={v => updateAppearance("data-theme", v)}/><Setting label="Contrast" value={appearance["data-contrast"]} values={[["","Default"],["high","High"]]} onChange={v => updateAppearance("data-contrast", v)}/><Setting label="Temperature" value={appearance["data-temperature"]} values={[["cherry","Cherry"],["warm","Warm"],["cool","Cool"]]} onChange={v => updateAppearance("data-temperature", v)}/><Setting label="Text size" value={appearance["data-text-scale"]} values={[["1","1x"],["1.2","1.2x"],["1.4","1.4x"]]} onChange={v => updateAppearance("data-text-scale", v)}/><Setting label="Screen size" value={appearance["data-screen"]} values={[["","Automatic"],["mobile","Mobile"],["tablet","Tablet"],["desktop","Desktop"]]} onChange={v => updateAppearance("data-screen", v)}/><div className="appearance-actions"><Action kind="ghost" size="small" onClick={resetAppearance}>Reset to default</Action></div><p className="section-copy appearance-version">Acoustic Matrix <strong>v1.6.0</strong> · <a href="https://github.com/shubhamarya-uxnai/music-composer/releases" target="_blank" rel="noopener noreferrer">Release history</a></p></Dialog>
   </main>
+  <UpdatesDialog
+    isOpen={updatesOpen}
+    onOpenChange={setUpdatesOpen}
+    projectName="Acoustic Matrix"
+    repoUrl="https://github.com/shubhamarya-uxnai/music-composer"
+    releases={[
+      { version: "v1.6.0", title: "React Aria, Cherry & Shared Header", notes: "Migrated Appearance dialog and selects to React Aria BA components; adopted Cherry + Leaf Green default mode and shared Header." },
+      { version: "v1.5.0", title: "React Aria Migration", notes: "Migrated Appearance dialog and selects to React Aria BA components." },
+      { version: "v1.4.0", title: "Piano & Drums CRNNs", notes: "Plugged in Piano & Drums CRNNs, deduped note decoding, confidence slider, and zoomed auto-scroll." },
+      { version: "v1.3.2", title: "CDN WASM & Framer Fix", notes: "Loaded ORT WASM from npm CDN and guarded Framer srcDoc." },
+      { version: "v1.3.0", title: "Guitar Note & Onset CRNN", notes: "Wired Guitar Note & Onset CRNN (ONNX) with note-driven harmonic surface highlighting." },
+      { version: "v1.2.3", title: "Fluid 3D/2D Canvas", notes: "Full-bleed fluid layout, responsive canvas, collapsible sidebar, and async DFT." },
+      { version: "v1.2.0", title: "Sonograph Surface & BA Loaders", notes: "Ported sonograph surface upgrades and wired BA loaders and progress bars." },
+    ]}
+  />
+  </>
 }
 
 createRoot(document.getElementById("root")!).render(<App />)

@@ -193,6 +193,14 @@
   color: var(--ba-semantic-color-tokens-foreground-neutral-default, var(--foreground));
 }
 
+.app-shell > .topbar.sub-topbar {
+  grid-template-columns: 1fr;
+}
+
+.app-shell > .topbar.sub-topbar .source-bar {
+  width: 100%;
+}
+
 .ba-select-bridge {
   width: 100%;
 }

@@ -16,6 +16,8 @@ import {
   Stepper as BAStepper,
   Select as BASelect,
   Dialog as BADialog,
+  Header as BAHeader,
+  UpdatesDialog as BAUpdatesDialog,
 } from "@ba-design-system/react"
 
 export const Field = BAInputField
@@ -42,6 +44,8 @@ export function Surface({ children, className = "" }: { children: ReactNode; cla
 }
 export const Dialog = BADialog
 export const AriaSelect = BASelect
+export const Header = BAHeader
+export const UpdatesDialog = BAUpdatesDialog
 
 export function Select({ id, label, choices, defaultValue }: { id: string; label: string; choices: [string, string][]; defaultValue?: string }) {
   const initial = defaultValue ?? choices[0][0]
